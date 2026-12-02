@@ -1,4 +1,92 @@
-Sources:
-    Java & Springboot
-    Vaadin for web app
-    https://github.com/jbibtex/jbibtex for bib parsing
+# Publication Lookup Platform
+
+> **Ανάκτηση και Εξόρυξη Πληροφοριών**  
+> Κωνσταντίνος Σπορίδης — ΑΜ: 2022201900215  
+> Πανεπιστήμιο Πελοποννήσου — Τμήμα Πληροφορικής και Τηλεπικοινωνιών  
+> 30/11/2026
+
+## Πίνακας περιεχομένων
+
+- [Λεπτομέρειες & Επιλογές Υλοποίησης](#λεπτομέρειες--επιλογές-υλοποίησης)
+- [Οδηγίες Εγκατάστασης και Χρήσης](#οδηγίες-εγκατάστασης-και-χρήσης)
+- [Παράδειγμα χρήσης](#παράδειγμα-χρήσης)
+- [Παραδείγματα ερωτημάτων](#παραδείγματα-ερωτημάτων)
+- [Πηγές Εξωτερικών Εργαλείων](#πηγές-εξωτερικών-εργαλείων)
+
+---
+
+## Λεπτομέρειες & Επιλογές Υλοποίησης
+
+Για το project δημιουργήθηκε το PULP (Publication Lookup Platform), μια web μηχανή αναζήτησης για επιστημονικές δημοσιεύσεις σε μορφή BibTeX (`.bib`), με βασικό dataset τις δημοσιεύσεις του τμήματος (`DIT-UoP publications.bib`). Αντί για εφαρμογή κονσόλας ή desktop GUI, η εφαρμογή υλοποιήθηκε ως web app (ένα από τα bonus) με Java 25, Spring Boot και Vaadin Flow. Ο λόγος που επιλέχθηκε το Vaadin είναι ότι επιτρέπει να φτιάξεις όλο το frontend απευθείας σε Java, οπότε δεν χρειάζεται ξεχωριστό project σε JavaScript και η επικοινωνία με το backend γίνεται άμεσα μέσα από τον ίδιο κώδικα.
+
+Για την αποθήκευση και την αναζήτηση χρησιμοποιείται το Elasticsearch 9.4.9 μέσω του επίσημου Java client. Ο κώδικας στο πακέτο `com.sporidis.dituopsearch` είναι χωρισμένος σε καθαρά μέρη ώστε να συντηρείται εύκολα. Η κλάση `Publication` κρατάει τα πεδία κάθε δημοσίευσης (`id`, `citationKey`, `entryType`, `authors`, `title`, `venue`, `year`, `doi`, `biburl`), ενώ τα records `SearchHitResult` και `SearchResult` μεταφέρουν στο UI το κάθε αποτέλεσμα μαζί με το score, το highlighted snippet και το σύνολο των hits που βρέθηκαν. Η κλάση `Services` κάνει το parsing των αρχείων `.bib`, τον καθαρισμό του LaTeX και το online import. Η `ElasticsearchConfig` διαβάζει το host και το port από παραμέτρους (με default `localhost:9200`), η `ElasticsearchService` χειρίζεται το index, τα CRUD και τα queries, και η `MainView` είναι η κεντρική σελίδα της εφαρμογής.
+
+Κάθε φορά που ξεκινάει η εφαρμογή, η `ensureIndexExists` ελέγχει αν υπάρχει το index `pulp_publications` και αν δεν υπάρχει το δημιουργεί αυτόματα με συγκεκριμένη προ-επεξεργασία ανά πεδίο. Στο πεδίο `title` μπήκε ο `english` analyzer, γιατί οι περισσότεροι τίτλοι είναι στα αγγλικά και θέλουμε tokenization, πεζοποίηση, αφαίρεση stopwords και stemming, ώστε π.χ. το `networks` και το `networking` να ταιριάζουν μεταξύ τους. Αντίθετα, στα πεδία `authors` και `venue` το stemming θα χαλούσε επώνυμα και ακρωνύμια συνεδρίων (όπως IEEE ή ACM), οπότε φτιάχτηκε ο custom analyzer `custom_folding` που κάνει μόνο standard tokenization, lowercase και asciifolding (για να βρίσκει ονόματα ανεξάρτητα από τόνους ή διακριτικά). Το `year` είναι `integer` για γρήγορα φίλτρα εύρους (`<`, `=`, `>`), το `doi` και τα `id`/`citationKey`/`entryType` είναι `keyword` για ακριβές ταίριασμα, ενώ το `biburl` είναι `text` με υποπεδίο `keyword` ώστε να δουλεύει τόσο σε αναζήτηση λέξεων μέσα στο link όσο και σε ακριβές match.
+
+Στο parsing των `.bib` αρχείων έγιναν δύο σημαντικές επιλογές. Πρώτον, ως document `_id` στο Elasticsearch μπαίνει το DOI σε πεζά, και αν δεν υπάρχει DOI, μπαίνει το BibTeX `citationKey`. Επειδή το Elasticsearch κάνει αντικατάσταση όταν του στείλεις έγγραφο με το ίδιο `_id`, αν ξανανεβάσεις ένα αρχείο `.bib` γίνεται αυτόματα update (upsert) χωρίς να γεμίζει το index με διπλότυπα. Δεύτερον, κατά τις δοκιμές στο `DIT-UoP publications.bib` φάνηκε ότι οι ελληνικοί τίτλοι κάποιων διδακτορικών διατριβών (όπως του κ. Καλόξυλου) είχαν εξαχθεί από το DBLP σε LaTeX math-mode και εμφανίζονταν ακαταλαβίστικοι. Για να λυθεί αυτό, στη μέθοδο `cleanLatex` προστέθηκε αντιστοίχιση όλων των ελληνικών LaTeX γραμμάτων, των παραλλαγών τους (π.χ. `\varphi`, `\varepsilon`, `\texttheta`) και των τόνων σε κανονικά ελληνικά Unicode.
+
+Για την αναζήτηση χρησιμοποιείται `BoolQuery` που συνδυάζει τα ενεργά φίλτρα. Η γενική αναζήτηση τρέχει με `query_string` στα πεδία `title^2`, `authors`, `venue` και `biburl`. Έτσι υποστηρίζονται ταυτόχρονα Boolean τελεστές (`AND`, `OR`, `NOT`), ακριβείς φράσεις σε εισαγωγικά και κατάταξη BM25, ενώ το `^2` δίνει διπλή βαρύτητα στον τίτλο. Τα φίλτρα έτους και DOI μπαίνουν σε filter context για να μην επηρεάζουν το score. Για τις Top-K σχετικές δημοσιεύσεις χρησιμοποιήθηκε το More Like This πάνω στα `title` και `venue` με `minTermFreq=1` και `minDocFreq=1`, γιατί οι τίτλοι είναι μικροί και οι σημαντικές λέξεις συνήθως εμφανίζονται μόνο μία φορά, οπότε με τις default τιμές του Elasticsearch δεν θα έφερνε αποτελέσματα.
+
+Τέλος, υλοποιήθηκαν δύο ακόμα bonus: αυτόματη εισαγωγή δημοσιεύσεων από το internet και πλήρες πακετάρισμα με Docker. Αρχικά η αυτόματη εισαγωγή δοκιμάστηκε απευθείας στο API του DBLP, αλλά δυστυχώς το DBLP πλέον βάζει μπροστά το σύστημα Anubis και επιστρέφει HTTP 202 σε HTTP clients εκτός browser. Για να δουλεύει σταθερά, συνδέθηκε με το ανοιχτό Crossref REST API (που επιστρέφει JSON χωρίς API key), κρατώντας παράλληλα και τη δυνατότητα απευθείας λήψης από οποιοδήποτε `.bib` URL. Όλο το project τρέχει σε Docker Compose με multi-stage `Dockerfile` και healthcheck στο Elasticsearch, ώστε η Java εφαρμογή να ξεκινάει μόνο αφού ανοίξει κανονικά η πόρτα 9200.
+
+---
+
+## Οδηγίες Εγκατάστασης και Χρήσης
+
+Ο πηγαίος κώδικας μαζί με τα αρχεία Docker βρίσκεται στο GitHub repository <https://github.com/spokosjr/dit-uop-pulp>. Ο πιο εύκολος τρόπος να τρέξει η εφαρμογή χωρίς τοπικές εγκαταστάσεις Java, Maven ή Elasticsearch είναι μέσω Docker Desktop (Windows/macOS) ή Docker Engine με Docker Compose (Linux), αρκεί να είναι ελεύθερες οι θύρες 8080 και 9200.
+
+Αρχικά κατεβάζουμε το repository με την εντολή `git clone https://github.com/spokosjr/dit-uop-pulp.git` και μπαίνουμε στον φάκελο του project. Εκεί εκτελούμε `docker compose up --build -d`. Την πρώτη φορά το Docker θα κατεβάσει την εικόνα του Elasticsearch 9.4.9, θα κάνει build το JAR της εφαρμογής με Maven σε Java 25 και θα σηκώσει τα δύο containers. Επειδή υπάρχει healthcheck στο Elasticsearch, το container του web app (`pulp-webapp`) περιμένει μέχρι να είναι έτοιμο το cluster και μετά ξεκινάει αυτόματα. Μόλις ολοκληρωθεί (περίπου 1–2 λεπτά την πρώτη φορά), η εφαρμογή ανοίγει στον browser στο `http://localhost:8080`. Για να σταματήσουν τα containers κρατώντας τα δεδομένα στο volume `esdata` τρέχουμε `docker compose down`, ενώ αν θέλουμε να διαγραφούν και τα δεδομένα τρέχουμε `docker compose down -v`.
+
+Αν θέλετε να τρέξει το project τοπικά από IDE (π.χ. για development), χρειάζεται JDK 25 και Maven. Σε αυτή την περίπτωση σηκώνετε μόνο το Elasticsearch με `docker compose up -d elasticsearch` και μετά τρέχετε `mvn spring-boot:run` (ή Run από το IDE). Επειδή η `ElasticsearchConfig` έχει default το `localhost:9200`, η εφαρμογή θα συνδεθεί κατευθείαν χωρίς καμία αλλαγή.
+
+Μόλις ανοίξει η σελίδα στο `http://localhost:8080`, όλες οι λειτουργίες είναι μαζεμένες σε ένα καθαρό interface. Επάνω αριστερά υπάρχει το πλαίσιο Upload όπου μπορείτε να επιλέξετε ή να σύρετε (drag & drop) ένα αρχείο `.bib` για μαζική εισαγωγή ή ενημέρωση, και δίπλα το κόκκινο κουμπί «Διαγραφή Επιλεγμένων» για διαγραφή των γραμμών που έχετε τσεκάρει στον πίνακα. Από κάτω υπάρχει η κλειστή ενότητα «Αυτόματη Εισαγωγή από Online / URL (Bonus)»: όταν την ανοίξετε, γράφετε είτε όνομα συγγραφέα/όρο (αναζήτηση στο Crossref) είτε ένα `.bib` URL, επιλέγετε όριο εγγραφών (default 30) και πατάτε εισαγωγή.
+
+Στο κέντρο βρίσκεται η μπάρα αναζήτησης με το πεδίο Γενικής Αναζήτησης, τον επιλογέα Top-K (default 20, από 1 έως 500), το κουμπί «Αναζήτηση» (δουλεύει και με Enter) και το κουμπί «Καθαρισμός», το οποίο αδειάζει όλα τα φίλτρα, κλείνει τα σύνθετα φίλτρα και ξανατρέχει την αναζήτηση ώστε να επανέλθουν αμέσως τα αποτελέσματα. Ακριβώς από κάτω υπάρχουν τρία έτοιμα παραδείγματα για γρήγορη δοκιμή. Πιο κάτω είναι η αναδιπλούμενη ενότητα «Σύνθετα Φίλτρα ανά Πεδίο» με ξεχωριστά πεδία για Τίτλο, Συγγραφείς, Venue, ακριβές DOI, BibURL και Έτος (με επιλογή `=`, `<` ή `>`).
+
+Πάνω από τον πίνακα των αποτελεσμάτων εμφανίζεται η γραμμή κατάστασης (π.χ. «Εμφανίζονται 20 από 1787 αποτελέσματα»), ώστε να φαίνεται καθαρά και το σύνολο των hits και το όριο Top-K. Ο πίνακας (Grid) δείχνει checkbox πολλαπλής επιλογής, το Score, το Έτος (με ταξινόμηση), τον Τίτλο, τους Συγγραφείς, το «Απόσπασμα» με τους όρους που ταίριαξαν επισημασμένους, και δύο action buttons σε κάθε γραμμή: «Προβολή» (ανοίγει παράθυρο με όλα τα πεδία και ενεργό link προς το DBLP) και «Σχετικές» (βρίσκει τις Top-K πιο συναφείς δημοσιεύσεις).
+
+---
+
+## Παράδειγμα χρήσης
+
+Σε ένα τυπικό σενάριο χρήσης, ανοίγουμε την εφαρμογή στο `http://localhost:8080` με άδειο αρχικά index και σέρνουμε το αρχείο `DIT-UoP publications.bib` στο πλαίσιο μεταφόρτωσης. Η εφαρμογή κάνει parse τις 1787 εγγραφές, καθαρίζει τα LaTeX σύμβολα και τις στέλνει με ένα `BulkRequest` στο Elasticsearch. Μέσα σε λίγα δευτερόλεπτα βγαίνει πράσινη ειδοποίηση επιτυχίας, ο πίνακας γεμίζει με τις πρώτες 20 δημοσιεύσεις και η ετικέτα από πάνω γράφει «Εμφανίζονται 20 από 2157 αποτελέσματα». Αν ξανανεβάσουμε το ίδιο αρχείο (ή ένα διορθωμένο), ο αριθμός παραμένει ίδιος επειδή γίνεται update με βάση το ID και δεν φτιάχνονται διπλότυπα.
+
+Στη συνέχεια, για να δοκιμάσουμε τα σύνθετα φίλτρα, ανοίγουμε την ενότητα «Σύνθετα Φίλτρα ανά Πεδίο» ή πατάμε απευθείας το τρίτο έτοιμο παράδειγμα (machine learning πριν το 2016). Τα πεδία συμπληρώνονται αυτόματα και ο πίνακας φέρνει μόνο δημοσιεύσεις με έτος μικρότερο του 2016 που ταιριάζουν στον τίτλο, όπως το «Towards a learning analytics platform for supporting the educational process» (2014) και το «FPGA-based machine vision implementation for Lab-on-Chip flow detection» (2012), με τις λέξεις-κλειδιά επισημασμένες στη στήλη «Απόσπασμα». Πατώντας «Καθαρισμός», τα πεδία αδειάζουν, το πλαίσιο φίλτρων κλείνει και ο πίνακας γυρίζει αμέσως σε όλες τις δημοσιεύσεις.
+
+Έπειτα, επιλέγουμε μια δημοσίευση — για παράδειγμα το «Empirical Evaluation of SINR and Throughput in 5G/4G Networks» (2024) — και πατάμε «Προβολή». Ανοίγει το παράθυρο λεπτομερειών όπου φαίνονται όλα τα μεταδεδομένα της εργασίας (τύπος, έτος, συγγραφείς, συνέδριο, `citationKey`, DOI και link προς το DBLP). Από εκεί πατάμε «Εύρεση Σχετικών (Top-K)» (ή το κουμπί «Σχετικές» από τον πίνακα). Το σύστημα τρέχει More Like This πάνω στον τίτλο και το venue και φορτώνει τις πιο σχετικές εργασίες της συλλογής, όπως το «Non-standalone (NSA) 5G system measurements» (2023), εξαιρώντας την ίδια την αρχική δημοσίευση.
+
+Τέλος, ανοίγουμε την ενότητα «Αυτόματη Εισαγωγή από Online / URL (Bonus)», γράφουμε `Tryfonopoulos` με όριο 30 και πατάμε εισαγωγή. Το backend κατεβάζει τις δημοσιεύσεις από το Crossref API, τις περνάει στο Elasticsearch και ενημερώνει αμέσως τον πίνακα και το σύνολο εγγραφών. Αν θελήσουμε να αφαιρέσουμε κάποιες εγγραφές, τσεκάρουμε τα checkboxes τους στον πίνακα και πατάμε «Διαγραφή Επιλεγμένων», οπότε διαγράφονται μαζικά από το index και ανανεώνεται η λίστα.
+
+---
+
+## Παραδείγματα ερωτημάτων
+
+Για να ελεγχθεί ότι όλα τα κομμάτια της μηχανής αναζήτησης δουλεύουν σωστά πάνω στο `DIT-UoP publications.bib`, εκτελέστηκαν έξι διαφορετικά ερωτήματα που καλύπτουν Boolean λογική, φράσεις, φίλτρα έτους, διαφορετικούς analyzers, ελληνικούς τίτλους και More Like This.
+
+Πρώτα δοκιμάστηκε ένα Boolean ερώτημα με άρνηση στη Γενική Αναζήτηση: `(5G OR LTE) AND NOT UAV`. Το σύστημα έφερε δημοσιεύσεις για 5G και LTE, βάζοντας ψηλότερα στο score όσες έχουν τους όρους στον τίτλο (λόγω του `title^2`), όπως τα «A Unified Course Module on 5G and Fixed 5G Networks» (2023) και «Non-standalone (NSA) 5G system measurements» (2023). Παράλληλα, επιβεβαιώθηκε ότι το άρθρο «UAV-Assisted 5G Network Architecture with Slicing and Virtualization» (2018) αποκλείστηκε σωστά λόγω του `NOT UAV`, παρόλο που έχει το 5G στον τίτλο.
+
+Δεύτερο ερώτημα ήταν η αναζήτηση ακριβούς φράσης `"spectral estimation"` (με εισαγωγικά). Εδώ η μηχανή έφερε μόνο δημοσιεύσεις όπου οι δύο λέξεις εμφανίζονται ακριβώς μαζί με αυτή τη σειρά, όπως το «Nonparametric Spectral Estimation - An overview» (2021) και το «Computationally efficient damped Capon and APES spectral estimation» (2013), αγνοώντας εγγραφές που απλώς περιείχαν τη λέξη estimation σε άσχετο σημείο.
+
+Τρίτο ερώτημα ήταν ο συνδυασμός πεδίου και εύρους έτους: στο πεδίο Τίτλος μπήκε `machine learning` και στο Έτος η συνθήκη «Πριν από (<)» `2016`. Επεστράφησαν 8 δημοσιεύσεις με έτος έως το 2015, όπως τα «Towards a learning analytics platform for supporting the educational process» (2014), «Comparing Game Input Modalities... and Learning Outcomes» (2015) και «On the Way to Massive Access in 5G: Challenges and Solutions for Massive Machine Communications» (2015), χωρίς να περάσει καμία εργασία από το 2016 και μετά.
+
+Τέταρτο ερώτημα ήταν ο έλεγχος των δύο analyzers. Γράφοντας `networks` στον Τίτλο, ο `english` analyzer έφερε και αποτελέσματα με τον ενικό `network` (λόγω stemming). Αντίθετα, γράφοντας `tryfonopoulos` ή `moscholios` στους Συγγραφείς (με μικρά γράμματα), ο `custom_folding` έφερε με ακρίβεια τις δημοσιεύσεις των συγκεκριμένων καθηγητών — όπως τα «Cybersecurity in the IoT» (2026) και «Adaptive User Profiling in E-Commerce and Administration of Public Services» (2022) — χωρίς να αλλοιώνει επώνυμα. Αντίστοιχα, με `Venue: IEEE` και `Έτος > 2020` ήρθαν μόνο δημοσιεύσεις της IEEE από το 2021 και μετά.
+
+Πέμπτο ερώτημα ήταν η επαλήθευση του καθαρισμού ελληνικών LaTeX. Αναζητώντας `Kaloxylos` στους Συγγραφείς και `Έτος = 1999`, βρέθηκε αμέσως η διατριβή `DBLP:phd/gr/Kaloxylos99` με καθαρό ελληνικό τίτλο «Αλγόριθμοι διαχείρισης θέσης σε ασύρματα ΑΤM δίκτυα».
+
+Τέλος, δοκιμάστηκε το More Like This πατώντας «Σχετικές» στη δημοσίευση «Cybersecurity in the IoT» (2026) με `Top-K = 10`. Η μηχανή επέστρεψε τις δέκα πιο κοντινές θεματικά εργασίες σε κυβερνοασφάλεια και IoT (όπως το «A Next-Generation Cyber-Range Framework for O-RAN and 6G Security Validation» του 2026), ταξινομημένες κατά score και χωρίς να περιλαμβάνει την ίδια την αρχική δημοσίευση.
+
+---
+
+## Πηγές Εξωτερικών Εργαλείων
+
+- **Elasticsearch (v9.4.9)** — Μηχανή αναζήτησης για το ευρετήριο, τους analyzers, την κατάταξη BM25, το highlighting και το More Like This. [Πηγή](https://www.elastic.co/guide/en/elasticsearch/reference/current/index.html)
+- **Elasticsearch Java API Client (v9.4.9)** — Επίσημος Java client (`Rest5ClientTransport`) για την επικοινωνία του backend με το Elasticsearch. [Πηγή](https://www.elastic.co/guide/en/elasticsearch/client/java-api-client/current/index.html)
+- **Spring Boot (v4.1.3)** — Framework για το backend, τη διαχείριση εξαρτήσεων, τα properties και τον ενσωματωμένο Tomcat. [Πηγή](https://docs.spring.io/spring-boot/)
+- **Vaadin Flow** — Web UI framework σε Java για το γραφικό περιβάλλον της εφαρμογής. [Πηγή](https://vaadin.com/docs/latest/flow)
+- **JBibTeX** — Βιβλιοθήκη Java για την ανάλυση (parsing) αρχείων BibTeX (`.bib`) και την εξαγωγή των βιβλιογραφικών πεδίων. [Πηγή](https://github.com/jbibtex/jbibtex)
+- **Eclipse Temurin OpenJDK (Java 25)** — Έκδοση Java που χρησιμοποιήθηκε για ανάπτυξη και εκτέλεση στα Docker images. [Πηγή](https://adoptium.net/)
+- **Apache Maven** — Διαχείριση dependencies και build του project σε εκτελέσιμο JAR. [Πηγή](https://maven.apache.org/)
+- **Docker & Docker Compose** — Containerization της εφαρμογής και του Elasticsearch με multi-stage build και healthchecks. [Πηγή](https://docs.docker.com/compose/)
+- **Crossref REST API** — Ανοιχτό API για την αυτόματη αναζήτηση και εισαγωγή δημοσιεύσεων σε μορφή JSON. [Πηγή](https://api.crossref.org/swagger-ui/index.html)
+- **FasterXML Jackson** — Βιβλιοθήκη ανάλυσης JSON για το Elasticsearch και το Crossref API. [Πηγή](https://github.com/FasterXML/jackson)
+- **dblp computer science bibliography** — Πηγή της μορφής των αρχείων BibTeX και των συνδέσμων δημοσιεύσεων. [Πηγή](https://dblp.org/)
