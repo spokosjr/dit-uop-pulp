@@ -106,17 +106,8 @@ public class Services implements Serializable {
                 .replace("{", "")
                 .replace("}", "");
 
-        cleaned = cleaned
-                .replaceAll("\\\\(acute|')\\s*\\\\alpha", "ά")
-                .replaceAll("\\\\(acute|')\\s*\\\\var?epsilon", "έ")
-                .replaceAll("\\\\(acute|')\\s*\\\\eta", "ή")
-                .replaceAll("\\\\(acute|')\\s*\\\\iota", "ί")
-                .replaceAll("\\\\(acute|')\\s*o", "ό")
-                .replaceAll("\\\\(acute|')\\s*\\\\upsilon", "ύ")
-                .replaceAll("\\\\(acute|')\\s*\\\\omega", "ώ");
-
         String[][] greekMap = {
-                {"\\varphi", "φ"}, {"\\varepsilon", "ε"}, {"\\vartheta", "θ"}, {"\\varpi", "π"}, {"\\varrho", "ρ"},{"\\varkappa", "κ"},
+                {"\\varphi", "φ"}, {"\\varepsilon", "ε"}, {"\\vartheta", "θ"}, {"\\varpi", "π"}, {"\\varrho", "ρ"}, {"\\varkappa", "κ"},
                 {"\\texttheta", "θ"}, {"\\varsigma", "ς"}, {"\\upsilon", "υ"}, {"\\Upsilon", "Υ"},
                 {"\\epsilon", "ε"}, {"\\Epsilon", "Ε"}, {"\\omicron", "ο"}, {"\\Omicron", "Ο"},
                 {"\\lambda", "λ"}, {"\\Lambda", "Λ"}, {"\\alpha", "α"}, {"\\Alpha", "Α"},
@@ -135,6 +126,15 @@ public class Services implements Serializable {
         for (String[] pair : greekMap) {
             cleaned = cleaned.replace(pair[0], pair[1]);
         }
+
+        cleaned = cleaned
+                .replaceAll("\\\\(acute|')\\s*α", "ά")
+                .replaceAll("\\\\(acute|')\\s*ε", "έ")
+                .replaceAll("\\\\(acute|')\\s*η", "ή")
+                .replaceAll("\\\\(acute|')\\s*ι", "ί")
+                .replaceAll("\\\\(acute|')\\s*[οo]", "ό")
+                .replaceAll("\\\\(acute|')\\s*υ", "ύ")
+                .replaceAll("\\\\(acute|')\\s*ω", "ώ");
 
         return cleaned.trim();
     }
